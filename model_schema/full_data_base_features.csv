@@ -1,0 +1,11 @@
+base_feature
+wavelet-HHL_glcm_Correlation
+original_shape_MajorAxisLength
+wavelet-HLL_glszm_SmallAreaEmphasis
+original_shape_Sphericity
+original_shape_LeastAxisLength
+wavelet-HLL_glcm_Imc1
+wavelet-LLH_firstorder_Mean
+wavelet-LHL_gldm_DependenceVariance
+original_firstorder_Energy
+wavelet-LHL_firstorder_Mean

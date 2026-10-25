@@ -1,0 +1,14 @@
+numpy
+pandas
+scipy
+scikit-learn
+imbalanced-learn
+joblib
+matplotlib
+openpyxl
+SimpleITK
+pyradiomics==3.0.1
+opencv-python
+torch
+torchvision
+shap
