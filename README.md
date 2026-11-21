@@ -1,96 +1,72 @@
-# OF versus FD CBCT radiomics
+# OF versus FD on CBCT
 
-Analysis source code for the study of whole-lesion cone-beam CT radiomics for
-differentiating ossifying fibroma (OF) and fibrous dysplasia (FD).
+Analysis code for the whole-lesion radiomics study of ossifying fibroma (OF)
+and fibrous dysplasia (FD). This version covers the random forest (RF) study
+and supersedes the earlier SVM study on this branch.
 
-This is a code-only release candidate prepared from the archived analysis package.
-It contains no clinical spreadsheets, radiomics feature-value tables, predictions,
-images, segmentation masks, fitted model objects, or training checkpoints. The two
-CSV files in `model_schema/` contain feature names only, not patient measurements.
-
-## Status and scope
-
-No analysis, training, feature extraction, or performance recomputation was run
-when this candidate was prepared. Changes to archived scripts are limited to
-local paths, one local import path, line endings, and AP legend labels. The source
-checksums and changes are in `PROVENANCE.json`. Existing analysis behavior is
-preserved, including the implementation details in `IMPLEMENTATION_NOTES.md`.
-
-An author/institution-approved software license has not yet been selected. This
-directory can be uploaded to a private repository for review. Do not describe it
-as openly licensed software, and obtain the authors' and institution's approval
-before making it public. See `LICENSE_STATUS.md`.
-
-## Included workflow
-
-| Directory | Purpose |
+| Step | Script |
 | --- | --- |
-| `code/01_extraction_icc` | Development image/mask manifest, geometry QC, extraction, paired ICC |
-| `code/02_radiomics_nested_cv` | Outer 10-fold radiomics evaluation and separate full-data signature |
-| `code/03_clinical_model` | Clinical logistic-regression comparator |
-| `code/04_deep_learning` | 2.5D ResNet-18 and SimpleCNN comparison scripts |
-| `code/05_figures_statistics` | Patient-aligned paired DeLong tests and four-panel performance figure |
-| `code/06_ablation` | Feature-class ablation evaluation and plotting |
-| `code/07_shap` | KernelExplainer computation and plots from saved SHAP values |
-| `code/08_external_testing/all_label_pipeline` | External discovery/QC, identical extraction settings, locked inference |
-| `code/09_routine_report` | Descriptive routine-report versus pooled OOF comparison |
-| `model_schema` | Ten base-feature names and 55 design-variable names from the archived full-data model |
-| `tests` | Synthetic unit tests that do not read study data or train models |
+| Historical dual-reader reproducibility | `calculate_icc.py` |
+| Radiomic feature extraction | `extract_features.py`, `extract_external_features.py` |
+| Reference RF and ten outer folds | `radiomics_rf.py` |
+| Clinical logistic regression | `clinical_lr.py` |
+| Seven feature sets | `feature_ablation.py` |
+| Fixed equal-weight OOF fusion | `probability_fusion.py` |
+| Final refit and external validation | `external_validation.py` |
+| Pooled external discrimination and bootstrap intervals | `pooled_external_metrics.py` |
+| Final RF Top-15 SHAP | `shap_summary.py` |
 
-## Environment
+The historical 60-case reader study defined the frozen 228-feature list. The
+development analysis included 63 patients (37 FD and 26 OF). The two locked
+external evaluations included 39 patients at AHMU and 54 at Shikou. FD is label
+1. At each outer training partition, feature selection was performed once
+before inner RF tuning, not separately within each inner fold. The shape and
+texture feature set was selected after reviewing the internal ablation; its
+internal RF and fusion performance is exploratory. SHAP describes the
+full-development-cohort locked RF, not held-out or external predictions.
 
-Use Python 3.11 and a separate virtual environment. `requirements.txt` is the
-dependency list from the archive, not a fully pinned environment lock. It specifies
-PyRadiomics 3.0.1; record the actual training environment before claiming exact
-numerical reproducibility. Install a compatible PyTorch/torchvision pair for the
-available hardware. The study used PyTorch 2.1 according to its Methods. This
-packaging step did not verify the original full environment or run training.
+## Inputs and execution
 
-```bash
-python -m venv .venv
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests -v
-```
+Use an isolated Python 3.11 environment and install `requirements.txt`. Only the
+recorded key package versions are pinned here. Access to authorized data is
+required for the study runs. The repository contains no clinical workbooks,
+clinical images, masks, patient-level features, predictions or fitted models.
+The CSVs under `schema/` contain feature identifiers only. They are not a
+substitute for the original ICC score tables.
 
-Activate `.venv` before installing or running these commands. Platform-specific
-PyRadiomics builds may be required. Do not install into a shared clinical runtime.
+1. Create a local input directory and place the authorized, coded manifests,
+   frozen ICC inputs and clinical sheet there. Use `paths.example.json` as the
+   layout for a private configuration. Local paths are relative to that file.
+2. Extract development and external features using their respective scripts
+   (use `--help` for the arguments). To reproduce the final study, provide the
+   original frozen ICC files; do not rerun ICC on the updated cohort.
+3. Run `radiomics_rf.py` with the development features and manifest to obtain the
+   all-feature RF reference OOF. Run the clinical comparator with the same RF
+   OOF fold assignment. Run `feature_ablation.py` with the reference OOF and
+   frozen inputs; its `--run` flag starts the seven-group analysis.
+4. Pass the shape-and-texture ablation OOF and clinical OOF to
+   `probability_fusion.py`. The release omits the historical stacking comparators,
+   which are not part of the reported study.
+5. Run `python scripts/external_validation.py --config paths.local.json`.
+   The output contains models and predictions and must remain private. Give its
+   two external prediction files to `pooled_external_metrics.py`. Pooled
+   percentile intervals resample patients within center and diagnosis.
+6. Run `python scripts/shap_summary.py --config paths.local.json` against a lock
+   produced by this release. The source hash check intentionally rejects a
+   mismatched archive lock rather than bypassing provenance.
 
-## Data organization and entry points
+Coded manifests use `patient_id` and `label`, with `qc_status` on the
+development manifest and `ct_name` on the external manifests. Extraction
+additionally requires the appropriate image and mask path fields. The clinical
+sheet provides `ct_name, label, age, sex, side, site`; the three categorical
+predictors are treated as unordered. No direct identifiers or report text are
+needed.
 
-Run commands from this repository's root. Scripts with configured paths use the
-ignored `private_workspace/` tree described in `docs/INPUTS_AND_RUN_ORDER.md`.
-Other scripts accept CLI paths. Access to authorized private data is necessary;
-downloading this code alone cannot reproduce the study's numerical results.
+## Source history
 
-Development labels are FD = 1 and OF = 0. Two independent observer masks are used
-for reproducibility assessment; classification uses observer A measurements.
-Input ID sets, labels, row ordering, and inclusion criteria must match the archived
-development analysis. Do not add external cases to development data.
-
-The full-data feature schema is not a global prefilter for cross-validation.
-Outer training folds select their own features. External inference requires the
-original approved locked estimator and its matching schemas, supplied privately;
-the estimator was intentionally excluded from this public candidate.
-
-### External subset provenance
-
-The supplied external scripts implement discovery, technical QC, extraction, and
-locked prediction. The archive did not contain the exact generating script and
-eligibility manifest for the final 34-case external analysis. Do not run the
-discovery script and assume it necessarily reproduces that subset or its AUC.
-The final five image-quality exclusions must be recorded independently of model
-predictions and connected to the analysis manifest before claiming full external
-reproducibility. No case selection was invented during packaging.
-
-## Outputs and confidentiality
-
-Scripts may create patient-level CSVs, SHAP matrices, model support vectors, image
-overlays, and checkpoints. Keep these outside the public repository. `.gitignore`
-is a guardrail, not a substitute for reviewing every upload, especially uploads
-through the GitHub website. Never upload the original internal analysis archive.
-
-## Citation
-
-The manuscript is not yet linked to a published record in this candidate. Add the
-approved authors, title, repository URL, software release, and article DOI when
-available. No publication status or DOI is implied by this directory.
+`provenance.json` lists the archival source and the release SHA-256 for each
+ported script. The release changes path handling and entry points, and removes
+unreported model branches and workbook report auditing. It preserves the
+reported extraction, estimator and validation procedures. The source has
+passed static checks; this release was not used to retrain the study models.
+Do not commit local paths, patient data or generated output.

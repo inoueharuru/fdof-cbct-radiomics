@@ -1,0 +1,52 @@
+{
+  "scripts/calculate_icc.py": {
+    "archived_file": "NJMU_V2_fixed_ICC/legacy_reference/02_extract_features_icc_original.py",
+    "archived_sha256": "b2dd72c08db7ea9373399ae0d2bf6679ac0f181c6c6d192cffc41c58d010baf8",
+    "release_sha256": "b2dd72c08db7ea9373399ae0d2bf6679ac0f181c6c6d192cffc41c58d010baf8"
+  },
+  "scripts/clinical_lr.py": {
+    "archived_file": "NJMU_V2_fixed_ICC/07_clinical_only_nested_cv.py",
+    "archived_sha256": "5d006755c05343e6445ae73247d40d1932a02f7a576d8aaccc01d76e73208fc5",
+    "release_sha256": "dad098283cd6bc81348094dd1b92175c456140135a6539d805a0718e2d76ea0d"
+  },
+  "scripts/external_validation.py": {
+    "archived_file": "NJMU_V2_refinement/08_final_model_external_validation/08_lock_njmu_models_and_predict_external.py",
+    "archived_sha256": "aff24a4ca569862f6531b595a4f4b278d2d57626466fe75dab1b51b7b98fcd6d",
+    "release_sha256": "765b55f43a0bc2081ebdb451e4af8095fcc04cc185bd75230b1142b092f16978"
+  },
+  "scripts/extract_external_features.py": {
+    "archived_file": "NJMU_V2_fixed_ICC/02_extract_external_radiomics_both_centers.py",
+    "archived_sha256": "927d8b43a4f8fa03d00721937d2d3e3adcec724af72410c07b5ba81daf56e8a3",
+    "release_sha256": "e3ef4a6e995d262e07ab0edcc22285884a23ed386a3912f7135fd96e7750197b"
+  },
+  "scripts/extract_features.py": {
+    "archived_file": "NJMU_V2_fixed_ICC/02_extract_njmu_v2_features.py",
+    "archived_sha256": "2939fd6bf5040a4001b05c1d54d142fce276257864ac597622a69f788dafef8f",
+    "release_sha256": "de5958c9892afbc9034b03b3e62de7d14de9759fd5bcf576e173330524349d84"
+  },
+  "scripts/feature_ablation.py": {
+    "archived_file": "NJMU_V2_refinement/06_feature_class_ablation/12_feature_class_ablation_v2_rf.py",
+    "archived_sha256": "063fe3f2a4bd1640ffdf8be4c744d55278503634d4c6b9908262e70729d8a812",
+    "release_sha256": "504557f405a9af80c05ecb35a8ba063ccb4b7ebf4a973f5ce53afcbe90719f61"
+  },
+  "scripts/pooled_external_metrics.py": {
+    "archived_file": "NJMU_V2_refinement/09_manuscript_figures/Figure3/Figure3C_plot.py",
+    "archived_sha256": "1fb19bd27e859d43fbda80a98c9c975bed873be56e4eb6030fd8cf46ad9a56f5",
+    "release_sha256": "b1f2d09cc671f7583c5dd3cac26b31e08e7850fca89cd775c473b20a1c6c6c17"
+  },
+  "scripts/probability_fusion.py": {
+    "archived_file": "NJMU_V2_refinement/07_shape_texture_clinical_fusion/13_shape_texture_clinical_fusion_oof.py",
+    "archived_sha256": "990a55a4b8d778eaf85d765f882a2aead1594dd73991c0398d8eb5e6c2c5ca01",
+    "release_sha256": "5f443f0b6f9765476c5d372b2f14d5a67d520b515e89b534834b1b2b615f3d76"
+  },
+  "scripts/radiomics_rf.py": {
+    "archived_file": "NJMU_V2_fixed_ICC/03_train_nested_cv_frozen_icc.py",
+    "archived_sha256": "3d010ad3fde5828787b74c517d7cc57162fa54ee6546b3afb8b00bf5764c8f99",
+    "release_sha256": "6400b918a76c11d074498227e00b5451a591fb1cdc96febb5b05ab436e552006"
+  },
+  "scripts/shap_summary.py": {
+    "archived_file": "NJMU_V2_fixed_ICC/09_generate_final_rf_shap_top15.py",
+    "archived_sha256": "26602ff2297437443ec757e4c388a6a8b81384aab83654be97890a802c4f2f44",
+    "release_sha256": "5598c0f1bfa27e92e8914b44923d1d044da27cc0cf9633305b14be76b310354b"
+  }
+}

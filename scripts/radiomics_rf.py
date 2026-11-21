@@ -1,25 +1,14 @@
-#!/usr/bin/env python3
-"""Strict corrected NIfTI-only radiomics nested CV.
-
-Inputs are the corrected Windows PyRadiomics outputs:
-- features_radiologist_A_nii.csv
-- features_radiologist_B_nii.csv
-
-Every outer training fold repeats ICC2 filtering, Mann-Whitney testing,
-Spearman redundancy reduction, LASSO base-feature selection, interaction
-generation, imputation/scaling, model tuning, and model fitting without using
-the outer test fold.
-"""
+"""Build the all-feature RF reference and outer-fold assignment for ablation."""
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import warnings
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
-from imblearn.over_sampling import SMOTE
 from imblearn.pipeline import Pipeline as ImbPipeline
 from scipy.stats import mannwhitneyu, spearmanr
 from sklearn.ensemble import RandomForestClassifier
@@ -37,18 +26,16 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import GridSearchCV, StratifiedKFold
 from sklearn.preprocessing import StandardScaler
-from sklearn.svm import SVC
 
 
-warnings.filterwarnings("ignore")
 
-BASE = Path("private_workspace/corrected_radiomics_v2")
-INPUT_DIR = BASE / "windows_results_20260729"
-OUT_DIR = BASE / "strict_nested_cv_20260729"
 
-A_CSV = INPUT_DIR / "features_radiologist_A_nii.csv"
-B_CSV = INPUT_DIR / "features_radiologist_B_nii.csv"
-AUDIT_CSV = INPUT_DIR / "corrected_ab_mask_pair_audit.csv"
+BASE = Path("private_inputs")
+A_CSV = BASE / "development_features.csv"
+FROZEN_STABLE_CSV = BASE / "stable_features_icc2_ge_075.csv"
+FROZEN_FULL_CSV = BASE / "icc_true_interobserver_all_features.csv"
+OUT_DIR = Path("outputs/rf_reference")
+MANIFEST_CSV = None
 
 ID_COL = "patient_id"
 LABEL_COL = "label"
@@ -58,25 +45,6 @@ ICC_THRESHOLD = 0.75
 MW_ALPHA = 0.05
 CORR_THRESHOLD = 0.90
 MAX_BASE_FEATURES = 10
-
-
-def icc2_vectorized(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """ICC(2,1): two-way random-effects, absolute-agreement, single-measure."""
-    x = np.stack([a, b], axis=1).astype(float)  # n x 2 x p
-    n, k, _ = x.shape
-    grand = np.nanmean(x, axis=(0, 1))
-    row_means = np.nanmean(x, axis=1)
-    col_means = np.nanmean(x, axis=0)
-    ss_rows = k * np.nansum((row_means - grand) ** 2, axis=0)
-    ss_cols = n * np.nansum((col_means - grand) ** 2, axis=0)
-    ss_err = np.nansum((x - row_means[:, None, :] - col_means[None, :, :] + grand) ** 2, axis=(0, 1))
-    ms_rows = ss_rows / max(n - 1, 1)
-    ms_cols = ss_cols / max(k - 1, 1)
-    ms_err = ss_err / max((n - 1) * (k - 1), 1)
-    denom = ms_rows + (k - 1) * ms_err + k * (ms_cols - ms_err) / n
-    with np.errstate(divide="ignore", invalid="ignore"):
-        icc = (ms_rows - ms_err) / denom
-    return icc
 
 
 def mann_whitney_filter(x_train: pd.DataFrame, y_train: np.ndarray, alpha: float) -> pd.DataFrame:
@@ -190,26 +158,7 @@ def build_design_matrix(df: pd.DataFrame, base_features: list[str]) -> pd.DataFr
 
 
 def make_model_grid(name: str):
-    if name == "SVM":
-        pipe = ImbPipeline(
-            [
-                ("imputer", SimpleImputer(strategy="median")),
-                ("scaler", StandardScaler()),
-                ("smote", SMOTE(random_state=SEED, k_neighbors=3)),
-                ("model", SVC(kernel="rbf", probability=True, class_weight="balanced", random_state=SEED)),
-            ]
-        )
-        grid = {"model__C": [0.1, 1.0, 10.0], "model__gamma": ["scale", 0.01, 0.1]}
-    elif name == "LR-L1":
-        pipe = ImbPipeline(
-            [
-                ("imputer", SimpleImputer(strategy="median")),
-                ("scaler", StandardScaler()),
-                ("model", LogisticRegression(penalty="l1", solver="liblinear", class_weight="balanced", max_iter=5000, random_state=SEED)),
-            ]
-        )
-        grid = {"model__C": [0.01, 0.1, 1.0, 10.0]}
-    elif name == "RandomForest":
+    if name == "RandomForest":
         pipe = ImbPipeline(
             [
                 ("imputer", SimpleImputer(strategy="median")),
@@ -281,63 +230,92 @@ def metrics_from_oof(df: pd.DataFrame, prob_col: str) -> dict:
     }
 
 
-def select_features_for_training(a_train: pd.DataFrame, b_train: pd.DataFrame, y_train: np.ndarray, feature_cols: list[str]) -> tuple[list[str], dict, pd.DataFrame]:
-    icc = icc2_vectorized(a_train[feature_cols].to_numpy(dtype=float), b_train[feature_cols].to_numpy(dtype=float))
-    icc_table = pd.DataFrame({"feature": feature_cols, "ICC2_train": icc})
-    icc_keep = icc_table.loc[icc_table["ICC2_train"] >= ICC_THRESHOLD, "feature"].astype(str).tolist()
-
-    mw = mann_whitney_filter(a_train[icc_keep], y_train, MW_ALPHA) if icc_keep else pd.DataFrame(columns=["feature", "p_value", "mw_auc"])
+def select_features_for_training(a_train: pd.DataFrame, y_train: np.ndarray, feature_cols: list[str]) -> tuple[list[str], dict, pd.DataFrame]:
+    # This set was frozen on the historical 60-case V1 masks, never recomputed.
+    # The actual per-fold selections below use only this fold's training cases.
+    icc_table = pd.DataFrame({"feature": feature_cols})
+    icc_keep = feature_cols
+    mw = mann_whitney_filter(a_train[icc_keep], y_train, MW_ALPHA)
     p_values = dict(zip(mw["feature"], mw["p_value"]))
     ranked = mw["feature"].astype(str).tolist()
     corr_keep = spearman_redundancy_filter(a_train, ranked, p_values, CORR_THRESHOLD)
     base_features, lasso_info = lasso_select_base_features(a_train, y_train, corr_keep)
-
+    if not base_features:
+        raise RuntimeError('No radiomics feature survived this fold. Review the data; do not select features from the test fold.')
     info = {
         "n_icc_ge_075": int(len(icc_keep)),
+        "icc_status": "FROZEN_60_CASE_V1",
         "n_mw_p_lt_005": int(len(ranked)),
         "n_corr_kept": int(len(corr_keep)),
         "n_lasso_base": int(len(base_features)),
         **lasso_info,
     }
     selection_table = icc_table.merge(mw, how="left", on="feature")
-    selection_table["passed_icc"] = selection_table["feature"].isin(icc_keep)
+    selection_table["passed_icc"] = True
     selection_table["passed_mw"] = selection_table["feature"].isin(ranked)
     selection_table["passed_corr"] = selection_table["feature"].isin(corr_keep)
     selection_table["selected_base"] = selection_table["feature"].isin(base_features)
     return base_features, info, selection_table
 
 
-def load_inputs() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, list[str]]:
-    a = pd.read_csv(A_CSV).sort_values(ID_COL).reset_index(drop=True)
-    b = pd.read_csv(B_CSV).sort_values(ID_COL).reset_index(drop=True)
-    audit = pd.read_csv(AUDIT_CSV).sort_values(ID_COL).reset_index(drop=True) if AUDIT_CSV.exists() else pd.DataFrame()
-    if a[[ID_COL, LABEL_COL]].merge(b[[ID_COL, LABEL_COL]], on=[ID_COL, LABEL_COL], validate="one_to_one").shape[0] != len(a):
-        raise ValueError("A/B feature tables are not aligned by patient_id and label.")
-    feature_cols = sorted(set(a.columns).intersection(b.columns) - {ID_COL, LABEL_COL})
-    if len(feature_cols) == 0:
-        raise ValueError("No common radiomics feature columns found.")
-    return a, b, audit, feature_cols
+def load_inputs() -> tuple[pd.DataFrame, list[str]]:
+    a = pd.read_csv(A_CSV, dtype={"patient_id": str}).sort_values(ID_COL).reset_index(drop=True)
+    if {ID_COL, LABEL_COL} - set(a.columns) or a[ID_COL].duplicated().any():
+        raise ValueError('Invalid V2 features table: missing ID or label, or duplicated patient IDs.')
+    if a.empty or not a[LABEL_COL].isin([0,1]).all() or a[LABEL_COL].nunique()!=2:
+        raise ValueError('Features must have both FD=1 and OF=0 labels.')
+    frozen = pd.read_csv(FROZEN_STABLE_CSV)
+    full = pd.read_csv(FROZEN_FULL_CSV)
+    if not {'feature','ICC2'}.issubset(frozen) or not {'feature','ICC2'}.issubset(full):
+        raise ValueError('Frozen ICC tables must have feature and ICC2 columns.')
+    if len(full)!=851 or len(frozen)!=228 or frozen.feature.duplicated().any():
+        raise ValueError('Unexpected historical ICC schema.')
+    if set(frozen.feature)!=set(full.loc[full.ICC2 >= 0.75, 'feature']):
+        raise ValueError('The full and stable historical ICC sets disagree.')
+    feature_cols = frozen.feature.astype(str).tolist()
+    missing = sorted(set(feature_cols) - set(a.columns))
+    if missing:
+        raise ValueError(f'Missing frozen ICC features in V2 extraction: {missing}')
+    if len([c for c in a.columns if c.startswith(('original_', 'wavelet-'))]) != 851:
+        raise ValueError('The V2 table must contain exactly 851 original/wavelet radiomics features.')
+    numeric = a[feature_cols].apply(pd.to_numeric, errors='coerce')
+    if not np.isfinite(numeric.to_numpy(dtype=float)).all():
+        raise ValueError('Nonfinite values in the frozen feature set.')
+    if len(a) < N_SPLITS * 2 or a[LABEL_COL].value_counts().min() < N_SPLITS:
+        raise ValueError(f'Not enough samples in each class for {N_SPLITS}-fold stratified CV.')
+    if MANIFEST_CSV is not None:
+        manifest = pd.read_csv(MANIFEST_CSV, dtype={'patient_id': str})
+        if manifest.patient_id.duplicated().any() or set(manifest.patient_id) != set(a.patient_id):
+            raise ValueError('Feature IDs differ from the current frozen V2 manifest.')
+        if not {'patient_id','label','qc_status'}.issubset(manifest.columns):
+            raise ValueError('V2 manifest missing patient_id, label, or qc_status.')
+        expected = manifest.set_index('patient_id').loc[a.patient_id]
+        if not np.array_equal(expected.label.astype(int).to_numpy(), a.label.astype(int).to_numpy()):
+            raise ValueError('Feature labels disagree with the current V2 manifest.')
+        if not expected.qc_status.eq('PASS').all():
+            raise ValueError('V2 manifest contains cases without PASS technical QC.')
+    return a, feature_cols
 
 
 def run_nested_cv() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUT_DIR / "fold_feature_tables").mkdir(exist_ok=True)
 
-    a, b, audit, feature_cols = load_inputs()
+    a, feature_cols = load_inputs()
     y = a[LABEL_COL].astype(int).to_numpy()
     ids = a[ID_COL].astype(str).to_numpy()
     outer = StratifiedKFold(n_splits=N_SPLITS, shuffle=True, random_state=SEED)
-    model_names = ["SVM", "LR-L1", "RandomForest"]
+    model_names = ["RandomForest"]
 
     oof_records = {name: [] for name in model_names}
     fold_records = []
 
     for fold, (train_idx, test_idx) in enumerate(outer.split(a, y), 1):
-        a_train, b_train = a.iloc[train_idx].reset_index(drop=True), b.iloc[train_idx].reset_index(drop=True)
+        a_train = a.iloc[train_idx].reset_index(drop=True)
         a_test = a.iloc[test_idx].reset_index(drop=True)
         y_train, y_test = y[train_idx], y[test_idx]
 
-        base_features, info, selection_table = select_features_for_training(a_train, b_train, y_train, feature_cols)
+        base_features, info, selection_table = select_features_for_training(a_train, y_train, feature_cols)
         selection_table.to_csv(OUT_DIR / "fold_feature_tables" / f"fold_{fold:02d}_selection_table.csv", index=False)
 
         x_train = build_design_matrix(a_train, base_features)
@@ -394,47 +372,40 @@ def run_nested_cv() -> None:
         json.dumps(metrics_rows, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
-    if not audit.empty:
-        audit[[ID_COL, "group", "source_note", "qc_status", "qc_reasons"]].to_csv(
-            OUT_DIR / "case_qc_status_used_in_cv.csv", index=False
-        )
-
-
-def build_final_full_data_signature() -> None:
-    a, b, _, feature_cols = load_inputs()
-    y = a[LABEL_COL].astype(int).to_numpy()
-    base_features, info, selection_table = select_features_for_training(a, b, y, feature_cols)
-    x_full = build_design_matrix(a, base_features)
-    final_dir = OUT_DIR / "final_full_data_signature"
-    final_dir.mkdir(parents=True, exist_ok=True)
-    selection_table.to_csv(final_dir / "full_data_selection_table.csv", index=False)
-    pd.DataFrame({"base_feature": base_features}).to_csv(final_dir / "full_data_base_features.csv", index=False)
-    pd.DataFrame({"design_feature": x_full.columns.astype(str).tolist()}).to_csv(final_dir / "full_data_design_features.csv", index=False)
-    pd.concat([a[[ID_COL, LABEL_COL]].reset_index(drop=True), x_full.reset_index(drop=True)], axis=1).to_csv(
-        final_dir / "final_full_data_signature_matrix.csv", index=False
-    )
-
-    pipe, grid = make_model_grid("SVM")
-    inner = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
-    search = GridSearchCV(pipe, grid, scoring="roc_auc", cv=inner, n_jobs=1, refit=True)
-    search.fit(x_full, y)
-    joblib.dump(search.best_estimator_, final_dir / "final_svm_pipeline.joblib")
-    report = {
-        "purpose": "Full-data final signature for interpretation/future external validation only; not a generalization estimate.",
-        **info,
-        "design_feature_count": int(x_full.shape[1]),
-        "best_params": search.best_params_,
-        "inner_cv_auc_on_full_data_for_tuning_only": float(search.best_score_),
-    }
-    (final_dir / "final_full_data_signature_report.json").write_text(
-        json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
 
 
 def main() -> None:
+    global A_CSV, FROZEN_STABLE_CSV, FROZEN_FULL_CSV, MANIFEST_CSV, OUT_DIR, N_SPLITS
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--features', required=True, type=Path,
+                        help='Development table with 851 radiomics columns')
+    parser.add_argument('--manifest', required=True, type=Path)
+    parser.add_argument('--out-dir', required=True, type=Path)
+    parser.add_argument('--icc-stable', type=Path, default=FROZEN_STABLE_CSV)
+    parser.add_argument('--icc-full', type=Path, default=FROZEN_FULL_CSV)
+    parser.add_argument('--expected-total', type=int, default=63)
+    parser.add_argument('--outer-folds', type=int, default=10)
+    args = parser.parse_args()
+    A_CSV = args.features
+    MANIFEST_CSV = args.manifest
+    FROZEN_STABLE_CSV, FROZEN_FULL_CSV = args.icc_stable, args.icc_full
+    OUT_DIR = args.out_dir
+    N_SPLITS = args.outer_folds
+    source, _ = load_inputs()
+    if len(source)!=args.expected_total:
+        raise ValueError(f'Expected {args.expected_total} patients, found {len(source)}')
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    frozen_digest = hashlib.sha256(FROZEN_STABLE_CSV.read_bytes()).hexdigest()
+    (OUT_DIR/'v2_protocol.json').write_text(json.dumps({
+        'icc_recomputed': False, 'frozen_icc_source': str(FROZEN_STABLE_CSV),
+        'frozen_icc_sha256': frozen_digest, 'historical_icc_n': 60,
+        'frozen_feature_count': 228, 'outer_folds': N_SPLITS,
+        'outer_seed': SEED,
+        'selection_note': 'Fixed historical ICC subset; U/Spearman/L1 within each outer training fold. '
+            'L1 internal standardization and univariate screening are not nested again within RF GridSearchCV.'
+    }, indent=2), encoding='utf-8')
     run_nested_cv()
-    build_final_full_data_signature()
-    print(f"Saved strict nested CV outputs to: {OUT_DIR}")
+    print(f"Saved frozen-ICC nested CV outputs to: {OUT_DIR}")
 
 
 if __name__ == "__main__":

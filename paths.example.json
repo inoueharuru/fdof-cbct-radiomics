@@ -1,0 +1,13 @@
+{
+  "njmu_features": "private_inputs/development_features.csv",
+  "njmu_manifest": "private_inputs/development_manifest.csv",
+  "icc_stable": "private_inputs/stable_features_icc2_ge_075.csv",
+  "icc_full": "private_inputs/icc_true_interobserver_all_features.csv",
+  "clinical_excel": "private_inputs/clinical.xlsx",
+  "ahmu_manifest": "private_inputs/external/ahmu/ahmu_external_manifest.csv",
+  "ahmu_features": "private_inputs/external/ahmu/features_ahmu_external_nii.csv",
+  "shikou_manifest": "private_inputs/external/shikou/shikou_external_manifest.csv",
+  "shikou_features": "private_inputs/external/shikou/features_shikou_external_nii.csv",
+  "validation_out": "outputs/external",
+  "shap_out": "outputs/shap"
+}

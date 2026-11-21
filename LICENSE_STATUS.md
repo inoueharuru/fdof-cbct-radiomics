@@ -1,11 +1,5 @@
-# License decision pending
+# License status
 
-The researcher requested preparation only; a software license has not been
-authorized. No MIT or other license has been assigned by this packaging step.
-Retain existing third-party notices and resolve authorship, institutional rights,
-and any third-party code permissions before choosing a license. Dependencies
-remain subject to their own licenses.
-
-With author/institution approval, add the complete chosen license and the correct
-copyright holder. Public visibility and an open-source license are different
-decisions. Upload privately while these decisions remain unresolved.
+No software license has been selected for this release. Public visibility and
+permission to reuse the code are separate decisions. Dependencies retain their
+own licenses. Confirm author and institutional rights before public release.
