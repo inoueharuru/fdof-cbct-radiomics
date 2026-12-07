@@ -62,11 +62,3 @@ sheet provides `ct_name, label, age, sex, side, site`; the three categorical
 predictors are treated as unordered. No direct identifiers or report text are
 needed.
 
-## Source history
-
-`provenance.json` lists the archival source and the release SHA-256 for each
-ported script. The release changes path handling and entry points, and removes
-unreported model branches and workbook report auditing. It preserves the
-reported extraction, estimator and validation procedures. The source has
-passed static checks; this release was not used to retrain the study models.
-Do not commit local paths, patient data or generated output.
