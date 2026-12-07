@@ -16,14 +16,6 @@ and supersedes the earlier SVM study on this branch.
 | Pooled external discrimination and bootstrap intervals | `pooled_external_metrics.py` |
 | Final RF Top-15 SHAP | `shap_summary.py` |
 
-The historical 60-case reader study defined the frozen 228-feature list. The
-development analysis included 63 patients (37 FD and 26 OF). The two locked
-external evaluations included 39 patients at AHMU and 54 at Shikou. FD is label
-1. At each outer training partition, feature selection was performed once
-before inner RF tuning, not separately within each inner fold. The shape and
-texture feature set was selected after reviewing the internal ablation; its
-internal RF and fusion performance is exploratory. SHAP describes the
-full-development-cohort locked RF, not held-out or external predictions.
 
 ## Inputs and execution
 
